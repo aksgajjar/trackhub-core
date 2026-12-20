@@ -76,6 +76,7 @@ function resolve(
     deliveredAt: string | null = null,
     problem: TrackingEvent | undefined,
     lastActivity: string | null = null;
+  const legs: Carton["legs"] = [];
   let previous: string | null = null;
   for (const e of scans) {
     if (!e.timestamp) continue;
@@ -91,6 +92,24 @@ function resolve(
       );
       continue;
     }
+    const last = legs.at(-1);
+    if (
+      last &&
+      last.carrier === e.carrier &&
+      last.trackingReference === e.trackingReference &&
+      last.masterReference === e.masterReference &&
+      last.intermediate === !!e.intermediate
+    )
+      last.lastScan = e.timestamp;
+    else
+      legs.push({
+        carrier: e.carrier,
+        trackingReference: e.trackingReference,
+        masterReference: e.masterReference,
+        startedAt: e.timestamp,
+        lastScan: e.timestamp,
+        intermediate: !!e.intermediate,
+      });
     if (e.status === "UNKNOWN") continue;
     if (isRegression(status, e.status)) {
       warnings.push(
@@ -166,6 +185,7 @@ function resolve(
     delayed,
     exception: !!problem,
     lastActivity,
+    legs,
     references: unique(scans.map((e) => e.trackingReference)),
     carriers: unique(scans.map((e) => e.carrier)),
   };
@@ -191,7 +211,16 @@ export function summarizeShipment(input: Shipment) {
     (!Number.isSafeInteger(expected) || expected < 1 || (expectedIds && expected !== manifest.size))
   )
     throw RangeError("Invalid expected carton count");
-  const time = timer(input);
+  for (const flag of [input.deduplicate, input.businessDays])
+    if (flag !== undefined && typeof flag !== "boolean")
+      throw TypeError("Expected a boolean option");
+  const originalEta = clock(input.originalEta),
+    revisedEta = clock(input.revisedEta);
+  const etaDelayDays =
+    originalEta && revisedEta
+      ? Math.max(0, (Date.parse(revisedEta) - Date.parse(originalEta)) / 86400000)
+      : null;
+  const time = timer({ ...input, dueAt: input.dueAt ?? revisedEta ?? originalEta ?? undefined });
   const timeline = buildTimeline(events, input);
   const warnings = [...timeline.warnings];
   const groups = new Map<string, TrackingEvent[]>();
@@ -242,6 +271,14 @@ export function summarizeShipment(input: Shipment) {
     action: string,
     origin: Warning["origin"] = "quality",
   ) => warnings.push(warning(scope, code, message, evidence, action, origin));
+  if (etaDelayDays)
+    alert(
+      "ETA_SLIPPED",
+      "Revised estimate is later",
+      String(etaDelayDays) + " days",
+      "Review revised arrival",
+      "inferred",
+    );
   if (expected === null)
     alert(
       "MISSING_EXPECTED",
@@ -346,6 +383,10 @@ export function summarizeShipment(input: Shipment) {
     exceptions,
     counts,
     overdue,
+    originalEta,
+    revisedEta,
+    etaDelayDays,
+    dueAt: time.due,
     partial,
     status,
     reason,

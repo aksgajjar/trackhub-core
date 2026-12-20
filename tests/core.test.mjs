@@ -257,3 +257,47 @@ test("deterministic invariant sweep with network forbidden", () => {
   }
 });
 test("large batch", () => assert.equal(sum(many(10000), { expected: 10000 }).delivered, 10000));
+test("master with forwarder handoff, relabel and replay", () => {
+  const legs = [
+    {
+      ...scan("DELIVERED"),
+      carrier: "Linehaul",
+      intermediate: true,
+      masterReference: "demo-master",
+    },
+    { ...scan("PICKED_UP", 1), carrier: "UPS", trackingReference: "demo-local" },
+    { ...scan("DELIVERED", 2), carrier: "UPS", trackingReference: "demo-relabel" },
+  ];
+  const first = sum(legs.slice(0, 1));
+  assert.equal(first.delivered, 0);
+  const s = sum([legs[2], ...legs]);
+  assert.equal(s.known, 1);
+  assert.equal(s.delivered, 1);
+  assert.equal(s.firstDelivery, at(2));
+  assert.deepEqual(
+    s.packages[0].legs.map((l) => l.carrier),
+    ["Linehaul", "UPS", "UPS"],
+  );
+  assert.equal(s.packages[0].references.length, 3);
+  assert.throws(() => normalizeEvent({ ...scan(), intermediate: "false" }));
+});
+test("ETA drift, deadlines, inferred warnings and revision replay", () => {
+  const events = [scan("IN_TRANSIT")];
+  const first = sum(events, { originalEta: at(10), asOf: at(8) });
+  const next = sum(events, { originalEta: at(10), revisedEta: at(46), asOf: at(16) });
+  assert.equal(next.etaDelayDays, 1.5);
+  assert.equal(next.overdue, false);
+  assert.equal(next.warnings.find((w) => w.code === "ETA_SLIPPED").origin, "inferred");
+  assert.ok(compareShipments(first, next, "rev2").some((e) => e.type === "shipment.delayed"));
+  assert.equal(sum(events, { originalEta: at(10), revisedEta: at(1) }).etaDelayDays, 0);
+  assert.equal(sum(events, { revisedEta: at(10), dueAt: at(2), asOf: at(3) }).overdue, true);
+  assert.throws(() => sum(events, { businessDays: "yes" }));
+});
+test("repeated corrected event IDs when dedup disabled", () => {
+  const old = { ...scan(), eventId: "first" };
+  assert.equal(
+    sum([old, old, { ...scan("IN_TRANSIT", 1), corrects: "first" }], { deduplicate: false })
+      .delivered,
+    0,
+  );
+});

@@ -20,6 +20,9 @@ export function compareShipments(before: Summary, after: Summary, revision?: str
       s.firstDelivery,
       s.finalDelivery,
       s.overdue,
+      s.originalEta,
+      s.revisedEta,
+      s.dueAt,
       s.warnings.map((w) => [w.code, w.packageId, w.evidence]),
     ]);
   const previous = state(before),
@@ -47,7 +50,10 @@ export function compareShipments(before: Summary, after: Summary, revision?: str
   push("shipment.updated");
   if (after.partial && !before.partial) push("shipment.partially_delivered");
   if (after.status === "DELIVERED" && before.status !== after.status) push("shipment.delivered");
-  if ((after.delayed || after.overdue) && !(before.delayed || before.overdue))
+  if (
+    (after.delayed || after.overdue || after.etaDelayDays) &&
+    !(before.delayed || before.overdue || before.etaDelayDays)
+  )
     push("shipment.delayed");
   if (after.exceptions && !before.exceptions) push("shipment.exception");
   if (after.missing && !before.missing) push("shipment.missing_packages");

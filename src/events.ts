@@ -85,6 +85,8 @@ export function normalizeEvent(input: Scan, { mapping = {} }: Options = {}): Tra
   const { status: originalStatus, timestamp: originalTimestamp, ...rest } = safe;
   if (input.resolved !== undefined && typeof input.resolved !== "boolean")
     throw TypeError("Invalid resolution");
+  if (input.intermediate !== undefined && typeof input.intermediate !== "boolean")
+    throw TypeError("Invalid intermediate flag");
   if (input.metadata != null) {
     if (
       typeof input.metadata !== "object" ||
@@ -132,7 +134,8 @@ export function normalizeEvent(input: Scan, { mapping = {} }: Options = {}): Tra
     shipmentId: input.shipmentId,
     originalStatus,
     originalTimestamp,
-    status,
+    intermediate: input.intermediate,
+    status: input.intermediate && status === "DELIVERED" ? "AT_FACILITY" : status,
     timestamp,
     resolved: input.resolved,
     warnings,
@@ -158,6 +161,7 @@ function identity(e: TrackingEvent) {
     e.timestamp ?? e.originalTimestamp,
     e.originalStatus,
     e.corrects,
+    e.intermediate,
     e.resolved,
     e.exceptionCategory,
     e.location,
@@ -234,7 +238,10 @@ export function buildTimeline(events: readonly Scan[], options: Options = {}) {
         replaced.add(old);
       }
     }
-  const active = list.filter((e) => !blocked.has(e) && !replaced.has(e) && e.timestamp);
+  const active = list.filter((e) => {
+    const canonical = e.eventId ? (byId.get(scope(e, e.eventId)) ?? e) : e;
+    return !blocked.has(canonical) && !blocked.has(e) && !replaced.has(canonical) && e.timestamp;
+  });
   const buckets = new Map<string, TrackingEvent>();
   for (const e of active) {
     const key = JSON.stringify([e.shipmentId, e.packageId, e.timestamp]);

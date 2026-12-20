@@ -33,6 +33,7 @@ export interface Scan {
   eventId?: string;
   corrects?: string;
   exceptionCategory?: string;
+  intermediate?: boolean;
   resolved?: boolean;
   metadata?: Readonly<Record<string, string | boolean | number | null>>;
 }
@@ -42,6 +43,8 @@ export interface Options {
 }
 export interface Rules {
   asOf?: string;
+  originalEta?: string;
+  revisedEta?: string;
   dueAt?: string;
   inactiveHours?: number;
   businessDays?: boolean;
@@ -73,6 +76,14 @@ export interface TrackingEvent extends Omit<Scan, "status" | "timestamp"> {
 export interface Carton {
   packageId: string;
   status: Status;
+  legs: {
+    carrier?: string;
+    trackingReference?: string;
+    masterReference?: string;
+    startedAt: string;
+    lastScan: string;
+    intermediate: boolean;
+  }[];
   references: string[];
   carriers: string[];
   delayed: boolean;
