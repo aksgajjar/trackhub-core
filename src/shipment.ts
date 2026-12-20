@@ -275,7 +275,7 @@ export function summarizeShipment(input: Shipment) {
     alert(
       "ETA_SLIPPED",
       "Revised estimate is later",
-      String(etaDelayDays) + " days",
+      `${String(etaDelayDays)} days`,
       "Review revised arrival",
       "inferred",
     );

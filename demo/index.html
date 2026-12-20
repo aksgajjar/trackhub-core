@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>TrackHub Core · Shipment playground</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<header><nav><b><svg viewBox="0 0 36 36" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true"><path d="M18 2 33 10 18 18 3 10Z M3 16l15 8 15-8M3 23l15 8 15-8"/></svg>TrackHub <span>Core</span></b>
+<a href="./guide.html">Docs</a><a href="https://github.com/aksgajjar/trackhub-core" rel="noreferrer">GitHub ↗</a></nav></header>
+<main>
+<section class="hero">
+<div><small>DEVELOPER PLAYGROUND &nbsp; / &nbsp; V0.1.0</small>
+<h1>One shipment.<br><em>Every carton.</em></h1>
+<p>Turn scattered tracking events into one delivery timeline.<br> Detect missing cartons, carrier handoffs and delays offline.</p>
+<div class="install"><code>npm i ./trackhub-core-0.1.0.tgz</code><button type="button" id="install" aria-label="Copy local install command">Copy</button></div></div>
+<img src="./route.svg" alt="Three linked cartons passing between shipment checkpoints">
+</section>
+<section class="controls"><label>Scenario <select id="preset"></select></label><div><button type="button" id="reset">↺ Reset</button> <button type="button" id="edit">Edit JSON</button> <button type="button" id="copy">Copy example</button></div></section>
+<section class="panel" id="editor" hidden><label>Shipment input · up to 250 KB<textarea id="raw" spellcheck="false" maxlength="250000"></textarea></label><button type="button" id="apply">Run analysis</button><p role="alert" id="error"></p></section>
+<div class="layout">
+<section class="panel overview">
+<div class="eyebrow"><small id="ref"></small><span id="badge"></span></div>
+<h2>Delivery progress</h2>
+<div class="total"><strong id="percent"></strong><span id="progress"></span></div>
+<div id="meter"></div><div id="stats"></div>
+<div class="row"><h2>Cartons</h2><select id="filter" aria-label="Filter cartons"></select></div>
+<div id="cartons"></div>
+<p id="extra"></p>
+</section>
+<section class="panel history">
+<div class="row"><h2>Event timeline</h2><button type="button" id="all">All cartons</button></div>
+<div id="detail"></div>
+<section id="timeline" aria-label="Events newest first"></section>
+</section>
+</div>
+<details class="panel"><summary id="alertTitle">Operational warnings</summary><div id="warnings"></div></details>
+<details class="panel" id="json"><summary>Normalized JSON &amp; analysis</summary><pre id="output"></pre></details>
+<footer><span>Offline · Synthetic examples · No live carrier lookup</span><span id="message" role="status"></span><a href="./guide.html">API guide ↗</a></footer>
+</main></body></html>
