@@ -18,7 +18,7 @@ export function instant(raw?: string, zone?: string) {
   if (
     !match ||
     !raw ||
-    new Date(Date.parse(match[1] + "T00:00Z")).toJSON()?.slice(0, 10) !== match[1]
+    new Date(Date.parse(`${match[1]}T00:00Z`)).toJSON()?.slice(0, 10) !== match[1]
   )
     return null;
   const suffix = match[3]
@@ -77,7 +77,7 @@ export function normalizeEvent(input: Scan, { mapping = {} }: Options = {}): Tra
   for (const k of fields) {
     const v = input[k];
     if (v == null) continue;
-    if (typeof v !== "string" || v.length > 2048) throw TypeError("Invalid event field " + k);
+    if (typeof v !== "string" || v.length > 2048) throw TypeError(`Invalid event field ${k}`);
     if (!v.trim()) continue;
     if (k.endsWith("Id") || k === "corrects") id(v);
     safe[k] = v;
