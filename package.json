@@ -1,0 +1,68 @@
+{
+  "name": "trackhub-core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Carrier-independent shipment event normalization and multi-package delivery intelligence for TypeScript.",
+  "license": "MIT",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aksgajjar/trackhub-core.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aksgajjar/trackhub-core/issues"
+  },
+  "keywords": [
+    "tracking-number",
+    "shipping",
+    "logistics",
+    "multi-package",
+    "shipment",
+    "typescript",
+    "offline"
+  ],
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist/esm",
+    "dist/cjs",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "format": "biome format --write .",
+    "check": "biome format . && biome lint . && npm run typecheck",
+    "test": "node --test tests/*.test.mjs",
+    "coverage": "node --experimental-test-coverage --test-coverage-include='dist/esm/*.js' --test tests/*.test.mjs",
+    "demo:build": "node scripts/demo.mjs",
+    "demo": "npm run build && npm run demo:build && node scripts/serve.mjs",
+    "smoke": "node scripts/browser.mjs",
+    "package:test": "node scripts/consumer.mjs",
+    "bench": "node scripts/bench.mjs",
+    "verify": "npm run check && npm run build && npm run coverage && npm run package:test && npm run demo:build && npm run smoke",
+    "prepublishOnly": "node -e \"throw Error('Private review build. Release approval required.')\""
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "playwright": "1.66.1",
+    "typescript": "6.0.3"
+  }
+}
