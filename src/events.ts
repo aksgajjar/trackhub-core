@@ -243,10 +243,13 @@ export function buildTimeline(events: readonly Scan[], options: Options = {}) {
     return !blocked.has(canonical) && !blocked.has(e) && !replaced.has(canonical) && e.timestamp;
   });
   const buckets = new Map<string, TrackingEvent>();
+  const conflicts = new Set<string>();
+  const slot = (e: TrackingEvent) => JSON.stringify([e.shipmentId, e.packageId, e.timestamp]);
   for (const e of active) {
-    const key = JSON.stringify([e.shipmentId, e.packageId, e.timestamp]);
+    const key = slot(e);
     const prev = buckets.get(key);
-    if (prev && prev.status !== e.status && e.packageId)
+    if (prev && prev.status !== e.status && e.packageId && !conflicts.has(key)) {
+      conflicts.add(key);
       warnings.push(
         warning(
           e,
@@ -256,7 +259,13 @@ export function buildTimeline(events: readonly Scan[], options: Options = {}) {
           "Check scan sequence",
         ),
       );
+    }
     buckets.set(key, e);
   }
-  return { events: list, active, duplicates, warnings };
+  return {
+    events: list,
+    active: active.filter((e) => !conflicts.has(slot(e))),
+    duplicates,
+    warnings,
+  };
 }

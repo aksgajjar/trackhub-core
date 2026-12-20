@@ -99,7 +99,7 @@ function load(data) {
   $("ref").textContent = s.shipmentId;
   $("badge").textContent = s.partial ? "Partial delivery" : words(s.status);
   $("percent").textContent = s.completion === null ? "—" : `${s.completion}%`;
-  $("progress").textContent = `${s.delivered} of ${s.expected ?? "unknown"} delivered`;
+  $("progress").textContent = `${s.deliveredExpected} of ${s.expected ?? "unknown"} delivered`;
   cartons = [
     ...s.packages,
     ...s.missingIds.map((packageId) => ({ packageId, status: "MISSING", legs: [] })),
@@ -116,6 +116,7 @@ function load(data) {
     totals.set("Missing", { count: s.missing, tone: "neutral" });
     put($("meter"), "i", "", "neutral").style.flex = String(s.missing);
   }
+  $("meter").style.gap = cartons.length > 36 ? "0" : "4px";
   $("meter").hidden = !s.expected || s.known > s.expected || !!s.unexpectedIds.length;
   $("meter").style.display = $("meter").hidden ? "none" : "flex";
   for (const [name, item] of totals) {
@@ -131,7 +132,8 @@ function load(data) {
     `${s.missing ?? "Unknown"} missing`,
     s.masterReferences.join(", "),
     s.originalEta ? `ETA ${date(s.originalEta)}` : null,
-    s.revisedEta ? `Revised ${date(s.revisedEta)} (+${s.etaDelayDays} days)` : null,
+    s.revisedEta ? `Revised ${date(s.revisedEta)}` : null,
+    s.etaDelayDays ? `+${s.etaDelayDays} days` : null,
   ]
     .filter(Boolean)
     .join(" · ");

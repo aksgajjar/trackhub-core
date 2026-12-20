@@ -77,7 +77,7 @@ function resolve(
     problem: TrackingEvent | undefined,
     lastActivity: string | null = null;
   const legs: Carton["legs"] = [];
-  let previous: string | null = null;
+
   for (const e of scans) {
     if (!e.timestamp) continue;
     if (time.now && e.timestamp > time.now) {
@@ -123,13 +123,6 @@ function resolve(
       );
       continue;
     }
-    if (previous === e.timestamp && status !== e.status) {
-      status = "UNKNOWN";
-      deliveredAt = null;
-      problem = undefined;
-      continue;
-    }
-    previous = e.timestamp;
     lastActivity = e.timestamp;
     status = e.status;
     if (status === "DELIVERED") deliveredAt ??= e.timestamp;
@@ -201,6 +194,7 @@ export function summarizeShipment(input: Shipment) {
   const { shipmentId, expectedIds, events } = input;
   if (expectedIds !== undefined && !Array.isArray(expectedIds))
     throw TypeError("Expected list of carton IDs");
+  if (expectedIds && expectedIds.length > 100000) throw RangeError("Too many manifest IDs");
   const manifest = new Set(expectedIds);
   for (const x of manifest) id(x);
   if (expectedIds && manifest.size !== expectedIds.length)
@@ -375,6 +369,7 @@ export function summarizeShipment(input: Shipment) {
     unexpectedIds,
     outstandingIds,
     delivered,
+    deliveredExpected,
     inTransit: packages.filter((p) => movement.has(p.status)).length,
     awaitingPickup: counts.AVAILABLE_FOR_PICKUP,
     returned: counts.RETURNED,

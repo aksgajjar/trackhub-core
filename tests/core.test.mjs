@@ -301,3 +301,17 @@ test("repeated corrected event IDs when dedup disabled", () => {
     0,
   );
 });
+test("simultaneous contradictions cannot emit a package delivery", () => {
+  const events = [scan(), scan("CANCELLED"), scan("IN_TRANSIT")];
+  const s = sum(events);
+  assert.equal(s.delivered, 0);
+  assert.deepEqual(s, sum([...events].reverse()));
+  assert.equal(buildTimeline(events).active.length, 0);
+  assert.ok(!compareShipments(sum([]), s).some((e) => e.type === "package.delivered"));
+});
+test("manifest replacements do not inflate deliveredExpected", () => {
+  const result = sum(many(2), { expected: 2, expectedIds: ["1", "other"] });
+  assert.equal(result.deliveredExpected, 1);
+  assert.equal(result.delivered, 2);
+  assert.equal(result.status, "PARTIALLY_DELIVERED");
+});
