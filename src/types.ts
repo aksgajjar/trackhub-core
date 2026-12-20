@@ -17,13 +17,14 @@ export const statuses = [
 ] as const;
 export type Status = (typeof statuses)[number];
 export interface Scan {
+  recordType?: "master" | "package";
   shipmentId: string;
   packageId?: string;
   trackingReference?: string;
   masterReference?: string;
   carrier?: string;
   status?: string;
-  timestamp?: string;
+  timestamp?: string | null;
   timezone?: string;
   location?: string;
   country?: string;
@@ -40,9 +41,9 @@ export interface Scan {
 export interface Options {
   mapping?: Readonly<Record<string, Status>>;
   deduplicate?: boolean;
+  asOf?: string;
 }
 export interface Rules {
-  asOf?: string;
   originalEta?: string;
   revisedEta?: string;
   dueAt?: string;
@@ -90,6 +91,7 @@ export interface Carton {
   exception: boolean;
   lastActivity: string | null;
   deliveredAt: string | null;
+  deliveryLocation?: Pick<Scan, "location" | "city" | "country">;
 }
 export type ShipmentStatus =
   | "UNKNOWN"

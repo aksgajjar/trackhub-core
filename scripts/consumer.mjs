@@ -33,11 +33,8 @@ try {
   run(process.execPath, ["examples/recipes.mjs"]);
   for (const format of ["mts", "cts"]) {
     const file = `consumer.${format}`;
-    writeFileSync(
-      join(dir, file),
-      'import {summarizeShipment,type Shipment} from "trackhub-core";const input:Shipment={shipmentId:"example",expected:1,events:[]};if(summarizeShipment(input).missing!==1)throw Error("bad summary")',
-    );
-    run("tsc", ["--strict", "--module", "nodenext", "--target", "es2022", file]);
+    cpSync("tests/composition.mts", join(dir, file));
+    run("tsc", ["--ignoreConfig", "--strict", "--module", "nodenext", "--target", "es2022", file]);
     run(process.execPath, [`consumer.${format === "mts" ? "mjs" : "cjs"}`]);
   }
   const esm = allowed

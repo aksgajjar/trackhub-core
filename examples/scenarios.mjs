@@ -21,8 +21,9 @@ export function scenario(name = presets[0]) {
   const time = (hours) => new Date(Date.UTC(2026, 2, 18, hours)).toISOString();
   for (const [i, packageId] of expectedIds.entries()) {
     if (name === "Missing cartons" && i >= 15) continue;
-    const lastMile = ["Mixed carriers", "Carrier handoff"].includes(name);
-    const carrier = lastMile ? (i % 2 ? "UPS" : "DPD") : "Parcel Air";
+    if (name === "Master AWB" && i === 17) continue;
+    const lastMile = name === "Carrier handoff";
+    const carrier = lastMile || name === "Mixed carriers" ? (i % 2 ? "UPS" : "DPD") : "Parcel Air";
     const add = (status, hour, city, extra = {}) =>
       events.push({
         shipmentId,
@@ -81,7 +82,17 @@ export function scenario(name = presets[0]) {
     );
     if (name === "Returned package" && i === 0) add("RETURNED", 73, "London");
   }
-  if (["Duplicate scans", "Webhook replay"].includes(name)) events.push(...events.slice(0, 5));
+  if (name === "Master AWB")
+    events.push({
+      shipmentId,
+      recordType: "master",
+      trackingReference: "demo-airwaybill",
+      status: "DELIVERED",
+      timestamp: time(74),
+      description: "Master delivered, child manifest still incomplete",
+    });
+  if (name === "Webhook replay") events.push(...events);
+  if (name === "Duplicate scans") events.push(...events.slice(0, 5));
   if (["Out of order", "Webhook replay"].includes(name)) events.reverse();
   return {
     shipmentId,

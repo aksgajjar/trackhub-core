@@ -25,6 +25,11 @@ try {
     const text = (id) => page.locator(`#${id}`).textContent();
     assert.equal(await text("percent"), "77.8%");
     assert.equal(await page.locator("#cartons button").count(), 18);
+    assert.match(await text("badge"), /Partial delivery.*1 exception/);
+    await page.focus("#all");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "timeline");
+    await page.evaluate(() => document.activeElement.blur());
     if (process.argv.includes("--capture"))
       await page.screenshot({ path: `docs/${name}.png`, fullPage: true });
     for (const scenario of presets) {
@@ -34,6 +39,11 @@ try {
         true,
         scenario,
       );
+      if (scenario === "Customs hold")
+        assert.match(await text("badge"), /Partial delivery.*3 exceptions/);
+      if (scenario === "Master AWB") assert.match(await text("extra"), /1 missing/);
+      if (scenario === "Webhook replay") assert.match(await text("extra"), /0 new changes/);
+      if (scenario === "Returned package") assert.match(await text("extra"), /1 returned/);
       if (scenario === "All delivered") assert.equal(await text("percent"), "100%");
       if (scenario === "Carrier handoff") {
         await page.locator("#cartons button").first().click();

@@ -1,4 +1,4 @@
-import { buildTimeline, summarizeShipment } from "./lib/index.js";
+import { buildTimeline, summarizeShipment, compareShipments } from "./lib/index.js";
 import { scenario, presets } from "./scenarios.mjs";
 const $ = (id) => document.getElementById(id);
 const put = (parent, tag, value, tone) => {
@@ -39,6 +39,7 @@ const label = (p) =>
       : tone(p.status) === "move"
         ? "In transit"
         : words(p.status);
+$("timeline").tabIndex = 0;
 let result, history, cartons, selection, input;
 function timeline() {
   $("timeline").replaceChildren();
@@ -53,7 +54,11 @@ function timeline() {
     : `${events.length} scans · ${history.duplicates} duplicates · Newest first`;
   for (const e of events.slice(0, 500)) {
     const node = put($("timeline"), "article", "", tone(e.status));
-    put(node, "b", `${words(e.status)} · ${e.packageId ?? "Unidentified"}`);
+    put(
+      node,
+      "b",
+      `${words(e.status)} · ${e.recordType === "master" ? "Master AWB" : (e.packageId ?? "Unidentified")}`,
+    );
     put(
       node,
       "span",
@@ -85,9 +90,30 @@ function render() {
   }
   timeline();
 }
-function load(data) {
+function load(data, preset) {
   if (!Array.isArray(data?.events) || data.events.length > 2000 || data.expectedIds?.length > 500)
     throw Error("Supply an events array (up to 2,000 scans and 500 manifest IDs).");
+  if (
+    Object.keys(data).some(
+      (k) =>
+        ![
+          "shipmentId",
+          "events",
+          "expected",
+          "expectedIds",
+          "mapping",
+          "deduplicate",
+          "inactiveHours",
+          "businessDays",
+          "holidays",
+          "asOf",
+          "dueAt",
+          "originalEta",
+          "revisedEta",
+        ].includes(k),
+    )
+  )
+    throw Error("Unexpected shipment field.");
   const s = summarizeShipment(data);
   if (s.known > 500) throw Error("Playground limit is 500 cartons.");
   const t = buildTimeline(data.events, data);
@@ -97,7 +123,21 @@ function load(data) {
   selection = null;
   $("raw").value = json(input);
   $("ref").textContent = s.shipmentId;
-  $("badge").textContent = s.partial ? "Partial delivery" : words(s.status);
+  $("badge").textContent = s.partial
+    ? [
+        "Partial delivery",
+        s.exceptions ? `${s.exceptions} exception${s.exceptions === 1 ? "" : "s"}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : words(s.status);
+  const replay =
+    preset === "Webhook replay"
+      ? compareShipments(
+          summarizeShipment({ ...data, events: data.events.slice(0, data.events.length / 2) }),
+          s,
+        )
+      : null;
   $("percent").textContent = s.completion === null ? "—" : `${s.completion}%`;
   $("progress").textContent = `${s.deliveredExpected} of ${s.expected ?? "unknown"} delivered`;
   cartons = [
@@ -130,6 +170,12 @@ function load(data) {
   $("extra").textContent = [
     `${s.known} known`,
     `${s.missing ?? "Unknown"} missing`,
+    s.returned ? `${s.returned} returned` : null,
+    replay ? `Replay · ${replay.length} new changes` : null,
+    preset === "Out of order" ? "Reversed input sorted by event time" : null,
+    preset === "Mixed carriers" ? "UPS and DPD · independent cartons" : null,
+    preset === "Replaced label" ? "Select a carton to compare labels" : null,
+    preset === "Carrier handoff" ? "Select a carton to trace the handoff" : null,
     s.masterReferences.join(", "),
     s.originalEta ? `ETA ${date(s.originalEta)}` : null,
     s.revisedEta ? `Revised ${date(s.revisedEta)}` : null,
@@ -161,7 +207,8 @@ $("json").ontoggle = () => {
   if ($("json").open) output();
 };
 for (const p of presets) put($("preset"), "option", p);
-$("reset").onclick = $("preset").onchange = () => load(scenario($("preset").value));
+$("reset").onclick = $("preset").onchange = () =>
+  load(scenario($("preset").value), $("preset").value);
 $("edit").onclick = () => {
   $("editor").hidden = !$("editor").hidden;
   $("edit").textContent = $("editor").hidden ? "Edit JSON" : "Close editor";

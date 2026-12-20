@@ -76,22 +76,11 @@ function resolve(
     deliveredAt: string | null = null,
     problem: TrackingEvent | undefined,
     lastActivity: string | null = null;
+  let deliveryLocation: Carton["deliveryLocation"];
   const legs: Carton["legs"] = [];
 
   for (const e of scans) {
     if (!e.timestamp) continue;
-    if (time.now && e.timestamp > time.now) {
-      warnings.push(
-        warning(
-          scope,
-          "FUTURE_SCAN",
-          "Scan after evaluation time",
-          e.timestamp,
-          "Check source clock",
-        ),
-      );
-      continue;
-    }
     const last = legs.at(-1);
     if (
       last &&
@@ -110,6 +99,15 @@ function resolve(
         lastScan: e.timestamp,
         intermediate: !!e.intermediate,
       });
+    if (
+      status === "RETURN_IN_TRANSIT" &&
+      e.status !== "RETURNED" &&
+      (problems.has(e.status) || e.exceptionCategory || e.resolved)
+    ) {
+      problem = e.resolved ? undefined : e;
+      lastActivity = e.timestamp;
+      continue;
+    }
     if (e.status === "UNKNOWN") continue;
     if (isRegression(status, e.status)) {
       warnings.push(
@@ -125,8 +123,11 @@ function resolve(
     }
     lastActivity = e.timestamp;
     status = e.status;
-    if (status === "DELIVERED") deliveredAt ??= e.timestamp;
-    else deliveredAt = null;
+    if (status === "DELIVERED") {
+      deliveredAt ??= e.timestamp;
+      if (e.location || e.city || e.country)
+        deliveryLocation = { location: e.location, city: e.city, country: e.country };
+    } else deliveredAt = null;
     if (problems.has(status) || e.exceptionCategory) problem = e;
     if (e.resolved || status === "DELIVERED" || status === "RETURNED" || status === "CANCELLED")
       problem = undefined;
@@ -175,6 +176,7 @@ function resolve(
     packageId: scope.packageId,
     status,
     deliveredAt,
+    deliveryLocation,
     delayed,
     exception: !!problem,
     lastActivity,
@@ -219,17 +221,38 @@ export function summarizeShipment(input: Shipment) {
   const warnings = [...timeline.warnings];
   const groups = new Map<string, TrackingEvent[]>();
   const refs = new Map<string, string>();
+  // A missing carrier makes every occurrence of that label ambiguous across carriers.
+  const unscoped = new Set<string>();
+  for (const e of timeline.active)
+    if (e.recordType !== "master" && e.packageId && !e.carrier && e.trackingReference)
+      unscoped.add(e.trackingReference.trim().toUpperCase());
+  const disputed = new Set<string>();
+  for (const w of warnings)
+    if (w.packageId && ["COMPETING_CORRECTIONS", "EVENT_ID_CONFLICT", "CONFLICT"].includes(w.code))
+      disputed.add(w.packageId);
+
   for (const e of timeline.events) {
     if (e.shipmentId !== shipmentId) throw RangeError("Mixed shipment IDs");
-    if (e.packageId) groups.set(e.packageId, []);
+    if (
+      e.packageId &&
+      e.recordType !== "master" &&
+      (!time.now || !e.timestamp || e.timestamp <= time.now)
+    )
+      groups.set(e.packageId, []);
   }
   for (const e of timeline.active) {
-    if (!e.packageId) continue;
+    if (!e.packageId || e.recordType === "master") continue;
     groups.get(e.packageId)?.push(e);
     if (e.trackingReference) {
-      const key = JSON.stringify([e.carrier, e.trackingReference]);
+      const label = e.trackingReference.trim().toUpperCase();
+      const key = JSON.stringify([
+        unscoped.has(label) ? null : e.carrier?.trim().toUpperCase(),
+        label,
+      ]);
       const prior = refs.get(key);
-      if (prior && prior !== e.packageId)
+      if (prior && prior !== e.packageId) {
+        disputed.add(prior);
+        disputed.add(e.packageId);
         warnings.push(
           warning(
             e,
@@ -239,12 +262,19 @@ export function summarizeShipment(input: Shipment) {
             "Verify child IDs or use masterReference",
           ),
         );
+      }
       refs.set(key, e.packageId);
     }
   }
-  const packages = Array.from(groups, ([packageId, scans]) =>
-    resolve(scans, { shipmentId, packageId }, warnings, time),
-  ).sort((a, b) => cmp(a.packageId, b.packageId));
+  const packages = Array.from(groups, ([packageId, scans]) => {
+    const carton = resolve(scans, { shipmentId, packageId }, warnings, time);
+    if (disputed.has(packageId) && ["RETURNED", "DELIVERED", "CANCELLED"].includes(carton.status)) {
+      carton.status = "UNKNOWN";
+      carton.deliveredAt = null;
+      carton.deliveryLocation = undefined;
+    }
+    return carton;
+  }).sort((a, b) => cmp(a.packageId, b.packageId));
   const known = packages.length;
   const missingIds = Array.from(manifest)
     .filter((k) => !groups.has(k))
@@ -265,14 +295,6 @@ export function summarizeShipment(input: Shipment) {
     action: string,
     origin: Warning["origin"] = "quality",
   ) => warnings.push(warning(scope, code, message, evidence, action, origin));
-  if (etaDelayDays)
-    alert(
-      "ETA_SLIPPED",
-      "Revised estimate is later",
-      `${String(etaDelayDays)} days`,
-      "Review revised arrival",
-      "inferred",
-    );
   if (expected === null)
     alert(
       "MISSING_EXPECTED",
@@ -296,7 +318,11 @@ export function summarizeShipment(input: Shipment) {
     ...packages.filter((p) => p.status !== "DELIVERED").map((p) => p.packageId),
   ]);
   const milestones = timeline.active.filter(
-    (e) => e.packageId && (!time.now || String(e.timestamp) <= time.now),
+    (e) =>
+      e.recordType !== "master" &&
+      e.packageId &&
+      !disputed.has(e.packageId) &&
+      (!expectedIds || manifest.has(e.packageId)),
   );
   const exceptions = packages.filter((p) => p.exception).length;
   const delayed = packages.filter((p) => p.delayed).length;
@@ -307,6 +333,7 @@ export function summarizeShipment(input: Shipment) {
       "CONFLICT",
       "EVENT_ID_CONFLICT",
       "INVALID_CORRECTION",
+      "COMPETING_CORRECTIONS",
       "MANIFEST_MISMATCH",
       "FUTURE_SCAN",
       "INVALID_TIMESTAMP",
@@ -315,17 +342,24 @@ export function summarizeShipment(input: Shipment) {
   );
   const complete = expected === known && !missing && !uncertain;
   const full = complete && delivered === known;
-  const partial =
-    delivered > 0 && !full && (!expected || deliveredExpected < expected || delivered < known);
+  const partial = deliveredExpected > 0 && !full && (!expected || deliveredExpected < expected);
   if (partial)
     alert(
       "PARTIAL_DELIVERY",
       "Delivery is incomplete or unverified",
-      `${delivered} of ${expected ?? "?"}`,
+      `${deliveredExpected} of ${expected ?? "?"}`,
       "Reconcile outstanding cartons",
       "inferred",
     );
   const closed = complete && counts.CANCELLED + counts.RETURNED + delivered === known;
+  if (etaDelayDays && !closed)
+    alert(
+      "ETA_SLIPPED",
+      "Revised estimate is later",
+      `${String(etaDelayDays)} days`,
+      "Review revised arrival",
+      "inferred",
+    );
   const overdue = !!(!closed && time.due && time.now && time.now > time.due);
   if (overdue)
     alert(
@@ -377,6 +411,7 @@ export function summarizeShipment(input: Shipment) {
     delayed,
     exceptions,
     counts,
+    closed,
     overdue,
     originalEta,
     revisedEta,
@@ -386,9 +421,13 @@ export function summarizeShipment(input: Shipment) {
     status,
     reason,
     completion:
-      expected === null || (known > expected && !expectedIds)
+      expected === null ||
+      (known > expected && !expectedIds) ||
+      (!full && deliveredExpected === expected)
         ? null
-        : Math.round((deliveredExpected * 1000) / expected) / 10,
+        : full
+          ? 100
+          : Math.min(99.9, Math.round((deliveredExpected * 1000) / expected) / 10),
     earliestDispatch: milestones.find((e) => movement.has(e.status))?.timestamp ?? null,
     latestActivity: milestones.at(-1)?.timestamp ?? null,
     firstDelivery: milestones.find((e) => e.status === "DELIVERED")?.timestamp ?? null,

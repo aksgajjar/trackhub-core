@@ -1,3 +1,4 @@
+import { id } from "./events.js";
 import type { Summary } from "./shipment.js";
 export interface Change {
   type: string;
@@ -7,6 +8,7 @@ export interface Change {
 }
 export function compareShipments(before: Summary, after: Summary, revision?: string): Change[] {
   const { shipmentId } = after;
+  if (revision !== undefined) id(revision);
   if (before.shipmentId !== shipmentId) throw RangeError("Cannot compare different shipments");
   const state = (s: Summary) =>
     JSON.stringify([
@@ -51,15 +53,17 @@ export function compareShipments(before: Summary, after: Summary, revision?: str
   if (after.partial && !before.partial) push("shipment.partially_delivered");
   if (after.status === "DELIVERED" && before.status !== after.status) push("shipment.delivered");
   if (
+    !after.closed &&
     (after.delayed || after.overdue || after.etaDelayDays) &&
-    !(before.delayed || before.overdue || before.etaDelayDays)
+    (before.closed || !(before.delayed || before.overdue || before.etaDelayDays))
   )
     push("shipment.delayed");
   if (after.exceptions && !before.exceptions) push("shipment.exception");
   if (after.missing && !before.missing) push("shipment.missing_packages");
+  const unexpected = new Set(after.unexpectedIds);
   const prior = new Map(before.packages.map((p) => [p.packageId, p.status]));
   for (const p of after.packages)
-    if (prior.get(p.packageId) !== p.status) {
+    if (!unexpected.has(p.packageId) && prior.get(p.packageId) !== p.status) {
       if (p.status === "DELIVERED") push("package.delivered", p.packageId);
       if (p.status === "RETURNED") push("package.returned", p.packageId);
     }

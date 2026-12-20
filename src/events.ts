@@ -70,9 +70,37 @@ const fields = [
   "status",
   "timestamp",
 ] as const;
-export function normalizeEvent(input: Scan, { mapping = {} }: Options = {}): TrackingEvent {
+function checkedMapping({ mapping = {}, deduplicate }: Options) {
+  if (deduplicate !== undefined && typeof deduplicate !== "boolean")
+    throw TypeError("Expected boolean deduplicate");
+  if (
+    !mapping ||
+    typeof mapping !== "object" ||
+    Array.isArray(mapping) ||
+    Object.keys(mapping).length > 1024 ||
+    Object.entries(mapping).some(([k, v]) => !k.trim() || k.length > 2048 || !statuses.includes(v))
+  )
+    throw TypeError("Invalid status mapping");
+  return mapping;
+}
+export function normalizeEvent(input: Scan, options: Options = {}): TrackingEvent {
+  return normalize(input, checkedMapping(options));
+}
+function originalField(value: unknown) {
+  if (value === undefined) return;
+  if (typeof value !== "string" || value.length > 2048)
+    throw TypeError("Invalid original scan fields");
+  return value;
+}
+function normalize(input: Scan, mapping: NonNullable<Options["mapping"]>): TrackingEvent {
   if (!input || typeof input !== "object") throw TypeError("Expected an event object");
   id(input.shipmentId);
+  if (
+    input.recordType !== undefined &&
+    input.recordType !== "master" &&
+    input.recordType !== "package"
+  )
+    throw TypeError("Invalid record type");
   const safe: Partial<Scan> = {};
   for (const k of fields) {
     const v = input[k];
@@ -82,7 +110,22 @@ export function normalizeEvent(input: Scan, { mapping = {} }: Options = {}): Tra
     if (k.endsWith("Id") || k === "corrects") id(v);
     safe[k] = v;
   }
-  const { status: originalStatus, timestamp: originalTimestamp, ...rest } = safe;
+  const { status: rawStatus, timestamp: rawTime, ...rest } = safe;
+  const replay = "originalStatus" in input && "warnings" in input;
+  const originalStatus = replay ? originalField(input.originalStatus) : rawStatus;
+  const originalTimestamp =
+    replay && "originalTimestamp" in input
+      ? originalField(input.originalTimestamp)
+      : (rawTime ?? undefined);
+  const master =
+    input.recordType === "master" ||
+    !!(
+      rest.masterReference &&
+      rest.masterReference.trim().toUpperCase() === rest.trackingReference?.trim().toUpperCase()
+    );
+  rest.recordType = master ? "master" : "package";
+  if (master) rest.masterReference ??= rest.trackingReference;
+
   if (input.resolved !== undefined && typeof input.resolved !== "boolean")
     throw TypeError("Invalid resolution");
   if (input.intermediate !== undefined && typeof input.intermediate !== "boolean")
@@ -104,29 +147,37 @@ export function normalizeEvent(input: Scan, { mapping = {} }: Options = {}): Tra
       )
     )
       throw TypeError("Expected flat metadata");
+    if (JSON.stringify(input.metadata).length > 8192)
+      throw RangeError("Metadata exceeds 8192 characters");
     rest.metadata = { ...input.metadata };
   }
-  const key = originalStatus?.trim().toUpperCase().replace(/[ -]+/g, "_") as Status;
+  const key = rawStatus?.trim().toUpperCase().replace(/[ -]+/g, "_") as Status;
   const status =
-    originalStatus && Object.hasOwn(mapping, originalStatus)
+    !replay &&
+    typeof originalStatus === "string" &&
+    originalStatus &&
+    Object.hasOwn(mapping, originalStatus)
       ? mapping[originalStatus]
       : statuses.includes(key)
         ? key
         : "UNKNOWN";
   if (!status || !statuses.includes(status)) throw TypeError("Invalid mapped status");
-  const timestamp = instant(originalTimestamp, rest.timezone);
+  const timestamp = instant(rawTime ?? undefined, rest.timezone);
   const warnings: Warning[] = [];
   const warn = (code: string, message: string, v?: string) =>
     warnings.push(warning(rest as Scan, code, message, v ?? "absent", "Review the original scan"));
   if (!timestamp) {
-    const noZone = originalTimestamp && instant(originalTimestamp, "UTC");
+    const noZone =
+      typeof originalTimestamp === "string" &&
+      originalTimestamp &&
+      instant(originalTimestamp, "UTC");
     warn(
       noZone ? "MISSING_TIMEZONE" : "INVALID_TIMESTAMP",
       noZone ? "Provide UTC or explicit offset" : "Missing or invalid timestamp",
       originalTimestamp,
     );
   }
-  if (!rest.packageId) warn("MISSING_ID", "Scan excluded from carton totals");
+  if (!master && !rest.packageId) warn("MISSING_ID", "Scan excluded from carton totals");
   if (!rest.trackingReference) warn("MISSING_REFERENCE", "No tracking reference");
   if (status === "UNKNOWN") warn("UNKNOWN_STATUS", "Unrecognised status", originalStatus);
   return {
@@ -144,7 +195,14 @@ export function normalizeEvent(input: Scan, { mapping = {} }: Options = {}): Tra
 export function normalizeEvents(events: readonly Scan[], options?: Options) {
   if (!Array.isArray(events) || events.length > 100000)
     throw RangeError("Expected at most 100000 events");
-  return Array.from(events, (e) => normalizeEvent(e, options));
+  const mapping = checkedMapping(options ?? {});
+  let size = 0;
+  return Array.from(events, (e) => {
+    const event = normalize(e, mapping);
+    size += identity(event).length;
+    if (size > 32 * 1024 * 1024) throw RangeError("Event payload exceeds limit");
+    return event;
+  });
 }
 export function cmp(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -152,6 +210,7 @@ export function cmp(a: string, b: string) {
 function identity(e: TrackingEvent) {
   return JSON.stringify([
     e.shipmentId,
+    e.recordType,
     e.packageId,
     e.carrier,
     e.source,
@@ -160,6 +219,7 @@ function identity(e: TrackingEvent) {
     e.eventId,
     e.timestamp ?? e.originalTimestamp,
     e.originalStatus,
+    e.status,
     e.corrects,
     e.intermediate,
     e.resolved,
@@ -188,12 +248,23 @@ export function buildTimeline(events: readonly Scan[], options: Options = {}) {
     .sort((a, b) => cmp(a.e.timestamp ?? "~", b.e.timestamp ?? "~") || cmp(a.key, b.key))
     .map((x) => x.e);
   const warnings = list.flatMap((e) => e.warnings);
+  const cutoff = options.asOf === undefined ? null : instant(options.asOf);
+  if (options.asOf !== undefined && !cutoff) throw TypeError("Invalid asOf");
+  const current = list.filter((e) => {
+    if (!cutoff || !e.timestamp || e.timestamp <= cutoff) return true;
+    warnings.push(
+      warning(e, "FUTURE_SCAN", "Scan after evaluation time", e.timestamp, "Check source clock"),
+    );
+    return false;
+  });
   const byId = new Map<string, TrackingEvent>();
   const blocked = new Set<TrackingEvent>();
   const replaced = new Set<TrackingEvent>();
+  const revisions = new Map<TrackingEvent, string>();
+  const disputed = new Set<TrackingEvent>();
   const scope = (e: TrackingEvent, k: string) =>
-    JSON.stringify([e.shipmentId, e.packageId, e.source, e.carrier, k]);
-  for (const e of list)
+    JSON.stringify([e.shipmentId, e.recordType, e.packageId, e.source, e.carrier, k]);
+  for (const e of current)
     if (e.eventId) {
       const key = scope(e, e.eventId),
         prior = byId.get(key);
@@ -211,7 +282,7 @@ export function buildTimeline(events: readonly Scan[], options: Options = {}) {
         blocked.add(prior);
       } else if (!prior) byId.set(key, e);
     }
-  for (const e of list)
+  for (const e of current)
     if (e.corrects && !blocked.has(e)) {
       const old = byId.get(scope(e, e.corrects));
       if (
@@ -235,16 +306,33 @@ export function buildTimeline(events: readonly Scan[], options: Options = {}) {
           ),
         );
       } else {
+        const key = identity(e);
+        if (revisions.has(old) && revisions.get(old) !== key && !disputed.has(old)) {
+          disputed.add(old);
+          warnings.push(
+            warning(
+              e,
+              "COMPETING_CORRECTIONS",
+              "Multiple revisions target the same scan",
+              e.corrects,
+              "Supply one authoritative revision",
+            ),
+          );
+        }
+        revisions.set(old, key);
         replaced.add(old);
       }
     }
-  const active = list.filter((e) => {
+  const active = current.filter((e) => {
     const canonical = e.eventId ? (byId.get(scope(e, e.eventId)) ?? e) : e;
+    const target = e.corrects ? byId.get(scope(e, e.corrects)) : undefined;
+    if (target && disputed.has(target)) return false;
     return !blocked.has(canonical) && !blocked.has(e) && !replaced.has(canonical) && e.timestamp;
   });
   const buckets = new Map<string, TrackingEvent>();
   const conflicts = new Set<string>();
-  const slot = (e: TrackingEvent) => JSON.stringify([e.shipmentId, e.packageId, e.timestamp]);
+  const slot = (e: TrackingEvent) =>
+    JSON.stringify([e.shipmentId, e.recordType, e.packageId, e.timestamp]);
   for (const e of active) {
     const key = slot(e);
     const prev = buckets.get(key);

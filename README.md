@@ -8,7 +8,12 @@ TypeScript · ESM and CommonJS · zero runtime dependencies · offline. Bring yo
 
 ## Try it
 
-Review build 0.1.0. From this checkout run `npm ci --ignore-scripts`, then `npm run demo`. Open [the local playground](http://127.0.0.1:4173). For a separate app, run `npm run build && npm pack`, copy the resulting archive into the app and run `npm i ./trackhub-core-0.1.0.tgz`.
+Unpublished review build. Use Node.js 22.15 or newer and npm.
+
+1. In the checkout, run `npm ci --ignore-scripts`.
+2. For [the local playground](http://127.0.0.1:4173), run `npm run demo`.
+3. To install in a separate project, run `npm run build && npm pack` in the checkout. Copy the resulting `trackhub-core-0.1.0.tgz` into that project's root.
+4. In the consumer project, run `npm install ./trackhub-core-0.1.0.tgz`. Save the following example as `quick.mjs` and run `node quick.mjs`.
 
 ```js
 import { summarizeShipment } from "trackhub-core";
@@ -33,7 +38,7 @@ Result — `PARTIALLY_DELIVERED 50 1`. The other carton is missing from the reco
 
 ## Why count cartons?
 
-With 14 of 18 delivered, two moving normally, one inactive and one carrier exception, the answer is **77.8%**. Track a carton using a stable package ID across forwarder and local labels. Flag intermediate handoffs so they never close the delivery. Supply expected IDs to detect the wrong carton even if the total looks right.
+With 14 of 18 delivered, two moving normally, one inactive and one carrier exception, the answer is **77.8%**. Track a carton using a stable package ID across forwarder and local labels. Flag intermediate handoffs so they never close the delivery. Mark master AWB scans with `recordType: "master"`. Supply expected IDs to detect the wrong carton even if the total looks right.
 
 ![Shipment playground with progress and carton timeline](https://raw.githubusercontent.com/aksgajjar/trackhub-core/main/docs/desktop.png)
 
