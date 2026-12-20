@@ -58,7 +58,7 @@
     "package:test": "node scripts/consumer.mjs",
     "bench": "node scripts/bench.mjs",
     "verify": "npm run check && npm run build && npm run coverage && npm run package:test && npm run demo:build && npm run smoke",
-    "prepublishOnly": "npm run check && npm run build && npm test && npm run package:test"
+    "prepublishOnly": "npm run check && npm run build && npm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
