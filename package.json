@@ -61,7 +61,7 @@
     "prepublishOnly": "npm run check && npm run build && npm test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "playwright": "1.66.1",
     "typescript": "6.0.3"
   }
